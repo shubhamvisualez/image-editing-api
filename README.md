@@ -138,6 +138,30 @@ A shorter form is `http://localhost:8000/v/<id>?headline=Ada`. The first request
 sudo systemctl restart image_editor
 ```
 
+## InstaLook 2026 recap videos
+
+One 62 s personalised video per mcode. Nothing is made in advance: the first
+request makes the video and stores it in S3 and MySQL (same settings as video
+templates), and later requests return the stored file.
+
+- `GET /recap/<mcode>` returns the mp4. The first request waits while the video
+  is made; if that takes over 280 s it returns 504 and the same link works later.
+- `GET /api/recap/<mcode>` answers at once with
+  `{"mcode", "name", "status", "url"}`. Status is `processing` (202), `done`
+  (200) or `error` (500). Call it every few seconds until `done`, then use `url`.
+
+An unknown mcode returns 404. Upper and lower case are treated the same. Some
+mcodes contain `#`, so encode them (`encodeURIComponent` in JavaScript):
+`C101427085715235#1` becomes `/recap/C101427085715235%231`. Without this the
+browser drops the `#1` and asks for a different mcode.
+
+Files are in `recap_assets/`. The text comes from the "Video slides" tab of
+`recap_data.xlsx`. Replace that file to change text; no restart is needed, and
+anyone whose text changed gets a new video on their next request. After changing
+the design in `recap.py` or `base.mp4`, raise `DESIGN_VERSION` in `recap.py`.
+
+Each worker process makes one video at a time; other requests wait their turn.
+
 ## Storage
 
 Each template is a folder under `data/templates/<id>/`: the uploaded base

@@ -16,6 +16,7 @@ from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import pirsonal_api
+import recap
 import render as renderer
 import store
 import video_catalog
@@ -397,6 +398,57 @@ def pirsonal_rpc():
     if body is None:
         body = {}
     return jsonify(pirsonal_api.dispatch(body, public_base()))
+
+
+# ---------------------------------------------------- InstaLook 2026 recap ----
+
+@app.route("/recap/<mcode>")
+def recap_video(mcode):
+    """The person's recap mp4. The first request makes and stores it, so it waits."""
+    row, error = _request_recap(mcode)
+    if error:
+        return error
+    if row["status"] == "processing":
+        try:
+            row = video_catalog.wait_for(row["id"])
+        except recap.STORAGE_ERRORS as exc:
+            return _recap_storage_error(exc)
+    if row["status"] == "processing":
+        return jsonify(error="Your video is still being made. Open this link again in a moment."), 504
+    if row["status"] != "done":
+        app.logger.error("Recap %s failed: %s", row["id"], row.get("error_message"))
+        return jsonify(error="The video could not be made. Please try again in a minute."), 500
+    return _stream_stored_video(row)
+
+
+@app.route("/api/recap/<mcode>")
+def api_recap(mcode):
+    """Starts the video if needed and answers at once. Call again until status is done."""
+    row, error = _request_recap(mcode)
+    if error:
+        return error
+    status = row["status"]
+    body = {"mcode": row["description"], "name": row["name"], "status": status, "url": None}
+    if status == "done":
+        body["url"] = f"{public_base()}/renders/{row['id']}.mp4"
+    elif status == "error":
+        app.logger.error("Recap %s failed: %s", row["id"], row.get("error_message"))
+        body["error"] = "The video could not be made. Please try again in a minute."
+    return jsonify(body), {"done": 200, "processing": 202}.get(status, 500)
+
+
+def _request_recap(mcode):
+    try:
+        return recap.request_video(recap.get_person(mcode)), None
+    except recap.McodeNotFound:
+        return None, (jsonify(error="No recap found for this mcode."), 404)
+    except recap.STORAGE_ERRORS as exc:
+        return None, _recap_storage_error(exc)
+
+
+def _recap_storage_error(exc):
+    app.logger.error("Recap storage error: %s", exc)
+    return jsonify(error="Video storage is not available right now."), 503
 
 
 @app.route("/renders/<render_id>.mp4")

@@ -10,7 +10,7 @@ import os
 import tempfile
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
@@ -225,6 +225,57 @@ def insert_processing(render_id, template_id, name, description, data_json, dige
                 VALUES (%s, %s, %s, %s, %s, %s, 'processing', %s, %s, %s)
                 """,
                 (render_id, template_id, name or "", description or "", data_json, digest, duration_ms, now, now),
+            )
+    finally:
+        conn.close()
+
+
+def claim_render(render_id, template_id, name, description, data_json, digest, duration_ms,
+                 stale_seconds, retry_error_seconds):
+    """Take the job of making this video. True for exactly one caller.
+
+    Works across worker processes because the id is the primary key. A failed row,
+    or one whose process stopped updating it, can be taken again after a delay.
+    """
+    ensure_schema()
+    now = _now()
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT IGNORE INTO ie_rendered_videos
+                    (id, template_id, name, description, data_json, data_hash, status,
+                     duration_ms, created_at, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, 'processing', %s, %s, %s)
+                """,
+                (render_id, template_id, name, description, data_json, digest, duration_ms, now, now),
+            )
+            if cur.rowcount == 1:
+                return True
+            cur.execute(
+                """
+                UPDATE ie_rendered_videos
+                SET status='processing', error_message=NULL, updated_at=%s
+                WHERE id=%s AND ((status='processing' AND updated_at < %s)
+                              OR (status='error' AND updated_at < %s))
+                """,
+                (now, render_id, now - timedelta(seconds=stale_seconds),
+                 now - timedelta(seconds=retry_error_seconds)),
+            )
+            return cur.rowcount == 1
+    finally:
+        conn.close()
+
+
+def touch_processing(render_id):
+    """Show that a queued or running render is still alive."""
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE ie_rendered_videos SET updated_at=%s WHERE id=%s AND status='processing'",
+                (_now(), render_id),
             )
     finally:
         conn.close()
