@@ -162,6 +162,15 @@ the design in `recap.py` or `base.mp4`, raise `DESIGN_VERSION` in `recap.py`.
 
 Each worker process makes one video at a time; other requests wait their turn.
 
+To make every video ahead of time (safe to stop and run again; finished ones
+are skipped):
+
+```bash
+./venv/bin/python scripts/build_all_recaps.py --status    # only count
+./venv/bin/python scripts/build_all_recaps.py --limit 3   # try a few
+nohup nice -n 10 ./venv/bin/python -u scripts/build_all_recaps.py > ~/recap-build.log 2>&1 &
+```
+
 ## Storage
 
 Each template is a folder under `data/templates/<id>/`: the uploaded base

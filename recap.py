@@ -237,18 +237,38 @@ def _video_id(person):
     return "recap" + digest[:24], digest
 
 
-def request_video(person):
-    """Return the stored row for this person, starting the video if needed."""
+def _claim(person):
+    """(video id, True if this caller must make the video)."""
     video_id, digest = _video_id(person)
     claimed = video_catalog.claim_render(
         video_id, TEMPLATE_ID, person["name"], person["mcode"],
         json.dumps({"mcode": person["mcode"]}), digest, DURATION * 1000,
         STALE_SECONDS, RETRY_ERROR_SECONDS,
     )
+    return video_id, claimed
+
+
+def request_video(person):
+    """Return the stored row for this person, starting the video if needed."""
+    video_id, claimed = _claim(person)
     if claimed:
         threading.Thread(
             target=_make_and_store, args=(video_id, person), name=f"render-{video_id}",
         ).start()
+    return video_catalog.get(video_id)
+
+
+def all_people():
+    """[(video id, person)] for every row in the sheet."""
+    return [(_video_id(person)[0], person) for person in _read_sheet().values()]
+
+
+def build_now(person):
+    """Make and store one video in this thread. None if another process has it."""
+    video_id, claimed = _claim(person)
+    if not claimed:
+        return None
+    _make_and_store(video_id, person)
     return video_catalog.get(video_id)
 
 

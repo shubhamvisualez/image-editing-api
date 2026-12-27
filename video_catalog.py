@@ -164,6 +164,20 @@ def get(render_id):
         conn.close()
 
 
+def finished_ids(template_id):
+    ensure_schema()
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id FROM ie_rendered_videos WHERE template_id=%s AND status='done'",
+                (template_id,),
+            )
+            return {row["id"] for row in cur.fetchall()}
+    finally:
+        conn.close()
+
+
 def wait_for(render_id, timeout_seconds=280):
     """Block until the row is done or failed, or the timeout is reached."""
     deadline = time.time() + timeout_seconds
