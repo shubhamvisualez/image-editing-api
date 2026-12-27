@@ -438,6 +438,9 @@ def api_recap(mcode):
 
 
 def _request_recap(mcode):
+    # /recap/<mcode>.mp4 is the same video, for players that look at the extension.
+    if mcode.lower().endswith(".mp4"):
+        mcode = mcode[:-4]
     try:
         return recap.request_video(recap.get_person(mcode)), None
     except recap.McodeNotFound:

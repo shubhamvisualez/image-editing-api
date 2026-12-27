@@ -144,7 +144,7 @@ One 62 s personalised video per mcode. Nothing is made in advance: the first
 request makes the video and stores it in S3 and MySQL (same settings as video
 templates), and later requests return the stored file.
 
-- `GET /recap/<mcode>` returns the mp4. The first request waits while the video
+- `GET /recap/<mcode>` or `/recap/<mcode>.mp4` returns the mp4. The first request waits while the video
   is made; if that takes over 280 s it returns 504 and the same link works later.
 - `GET /api/recap/<mcode>` answers at once with
   `{"mcode", "name", "status", "url"}`. Status is `processing` (202), `done`
